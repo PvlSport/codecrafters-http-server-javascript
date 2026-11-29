@@ -1,15 +1,21 @@
 {
-    "name": "@codecrafters/build-your-own-http-server",
-    "version": "1.0.0",
-    "description": "Build your own HTTP-Server challenge, from CodeCrafters",
-    "main": "main.js",
-    "scripts": {
-        "dev": "node app/main.js"
-    },
-    "keywords": [
-        "build-your-own-x"
-    ],
-    "author": "",
-    "license": "MIT",
-    "dependencies": {}
+  "name": "@codecrafters/build-your-own-http-server",
+  "version": "1.0.0",
+  "description": "Build your own HTTP-Server challenge, from CodeCrafters",
+  "keywords": [
+    "build-your-own-x"
+  ],
+  "license": "MIT",
+  "author": "",
+  "main": "main.js",
+  "scripts": {
+    "dev": "node app/main.js",
+    "check": "ultracite check",
+    "fix": "ultracite fix"
+  },
+  "devDependencies": {
+    "oxfmt": "^0.79.0",
+    "oxlint": "^1.95.0",
+    "ultracite": "^8.3.1"
+  }
 }
