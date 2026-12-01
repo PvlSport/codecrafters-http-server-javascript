@@ -8,7 +8,7 @@ const server = net.createServer((socket) => {
     const [, path] = data.toString().split(" ");
     const responseStatus = path === "/" ? "200 OK" : "404 Not Found";
 
-    socket.write(`HTTP/1.1  ${responseStatus}\r\n\r\n`);
+    socket.write(`HTTP/1.1 ${responseStatus}\r\n\r\n`);
   });
 
   socket.on("close", () => {
