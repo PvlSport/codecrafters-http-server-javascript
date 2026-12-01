@@ -5,10 +5,22 @@ console.log("Logs from your program will appear here!");
 
 const server = net.createServer((socket) => {
   socket.on("data", (data) => {
-    const [, path] = data.toString().split(" ");
-    const responseStatus = path === "/" ? "200 OK" : "404 Not Found";
+    const request = data.toString().split("\r\n");
+    const [, route] = request[0].split(" ");
 
-    socket.write(`HTTP/1.1 ${responseStatus}\r\n\r\n`);
+    const paths = route.split("/");
+    const pathDomain = paths[1] ?? "/";
+    const pathContent = paths[2] ?? "";
+
+    if (pathContent !== "") {
+      socket.write(
+        `HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: ${pathContent.length}\r\n\r\n${pathContent}`
+      );
+    } else if (pathDomain === "/" || route === "/") {
+      socket.write("HTTP/1.1 200 OK\r\n\r\n");
+    } else {
+      socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
+    }
   });
 
   socket.on("close", () => {
