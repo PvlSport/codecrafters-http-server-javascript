@@ -6,7 +6,7 @@ console.log("Logs from your program will appear here!");
 const parseHeaders = (data) => {
   const headers = {};
 
-  for (row of data) {
+  for (const row of data) {
     const [key, value] = row.split(": ");
 
     if (value) {
