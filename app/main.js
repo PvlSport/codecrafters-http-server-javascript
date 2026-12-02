@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import net from "node:net";
 
 // You can use print statements as follows for debugging, they'll be visible when running tests.
@@ -17,6 +18,29 @@ const parseHeaders = (data) => {
   return headers;
 };
 
+const getResponse = ({ path, command, args, headers }) => {
+  let response;
+
+  if (command === "echo") {
+    response = `HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: ${args[0].length}\r\n\r\n${args}`;
+  } else if (command === "user-agent") {
+    response = `HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: ${headers["User-Agent"].length}\r\n\r\n${headers["User-Agent"]}`;
+  } else if (command === "files") {
+    try {
+      const data = fs.readFileSync(`/tmp/${args}`);
+      response = `HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: ${data.length}\r\n\r\n${data}`;
+    } catch {
+      response = "HTTP/1.1 404 Not Found\r\n\r\n";
+    }
+  } else if (path === "/") {
+    response = "HTTP/1.1 200 OK\r\n\r\n";
+  } else {
+    response = "HTTP/1.1 404 Not Found\r\n\r\n";
+  }
+
+  return response;
+};
+
 const server = net.createServer((socket) => {
   socket.on("data", (data) => {
     const [requestLine, ...rest] = data.toString().split("\r\n");
@@ -25,19 +49,7 @@ const server = net.createServer((socket) => {
     const [, command, ...args] = path.split("/");
 
     const headers = parseHeaders(rest);
-    const userAgent = headers["User-Agent"];
-
-    let response;
-
-    if (command === "echo") {
-      response = `HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: ${args[0].length}\r\n\r\n${args}`;
-    } else if (command === "user-agent") {
-      response = `HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: ${userAgent.length}\r\n\r\n${userAgent}`;
-    } else if (path === "/") {
-      response = "HTTP/1.1 200 OK\r\n\r\n";
-    } else {
-      response = "HTTP/1.1 404 Not Found\r\n\r\n";
-    }
+    const response = getResponse({ path, command, args, headers });
 
     socket.write(response);
   });
