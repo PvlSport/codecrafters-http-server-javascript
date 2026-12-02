@@ -18,7 +18,7 @@ const parseHeaders = (data) => {
   return headers;
 };
 
-const getResponse = ({ path, command, args, headers }) => {
+const getResponse = ({ path, command, args, headers, method, bodyPart }) => {
   let response;
 
   if (command === "echo") {
@@ -28,11 +28,21 @@ const getResponse = ({ path, command, args, headers }) => {
   } else if (command === "files") {
     const params = process.argv.slice(2);
     let directory = "/tmp/";
+
     if (params[0] === "--directory") {
-      directory = params[1];
+      [, directory] = params;
     }
+
+    const filePath = `${directory}${args}`;
+
+    if (method === "POST") {
+      fs.writeFileSync(filePath, bodyPart);
+
+      return "HTTP/1.1 201 Created\r\n\r\n";
+    }
+
     try {
-      const data = fs.readFileSync(`${directory}${args}`).toString();
+      const data = fs.readFileSync(filePath).toString();
       response = `HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: ${data.length}\r\n\r\n${data}`;
     } catch {
       response = "HTTP/1.1 404 Not Found\r\n\r\n";
@@ -49,12 +59,21 @@ const getResponse = ({ path, command, args, headers }) => {
 const server = net.createServer((socket) => {
   socket.on("data", (data) => {
     const [requestLine, ...rest] = data.toString().split("\r\n");
+    const [headerPart, bodyPart] = rest.split("\r\n\r\n");
+
     // method, path, protocol
-    const [, path] = requestLine.split(" ");
+    const [method, path] = requestLine.split(" ");
     const [, command, ...args] = path.split("/");
 
-    const headers = parseHeaders(rest);
-    const response = getResponse({ path, command, args, headers });
+    const headers = parseHeaders(headerPart);
+    const response = getResponse({
+      method,
+      path,
+      command,
+      args,
+      headers,
+      bodyPart,
+    });
 
     socket.write(response);
   });
