@@ -3,24 +3,43 @@ import net from "node:net";
 // You can use print statements as follows for debugging, they'll be visible when running tests.
 console.log("Logs from your program will appear here!");
 
+const parseHeaders = (data) => {
+  const headers = {};
+
+  for (row of data) {
+    const [key, value] = row.split(": ");
+
+    if (value) {
+      headers[key] = value;
+    }
+  }
+
+  return headers;
+};
+
 const server = net.createServer((socket) => {
   socket.on("data", (data) => {
-    const request = data.toString().split("\r\n");
-    const [, route] = request[0].split(" ");
+    const [requestLine, ...rest] = data.toString().split("\r\n");
+    // method, path, protocol
+    const [, path] = requestLine.split(" ");
+    const [, command, ...args] = path.split("/");
 
-    const paths = route.split("/");
-    const pathDomain = paths[1] ?? "/";
-    const pathContent = paths[2] ?? "";
+    const headers = parseHeaders(rest);
+    const userAgent = headers["User-Agent"];
 
-    if (pathContent !== "") {
-      socket.write(
-        `HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: ${pathContent.length}\r\n\r\n${pathContent}`
-      );
-    } else if (pathDomain === "/" || route === "/") {
-      socket.write("HTTP/1.1 200 OK\r\n\r\n");
+    let response;
+
+    if (command === "echo") {
+      response = `HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: ${args[0].length}\r\n\r\n${args}`;
+    } else if (command === "user-agent") {
+      response = `HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: ${userAgent.length}\r\n\r\n${userAgent}`;
+    } else if (path === "/") {
+      response = "HTTP/1.1 200 OK\r\n\r\n";
     } else {
-      socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
+      response = "HTTP/1.1 404 Not Found\r\n\r\n";
     }
+
+    socket.write(response);
   });
 
   socket.on("close", () => {
