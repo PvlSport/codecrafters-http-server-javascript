@@ -1,85 +1,154 @@
 import fs from "node:fs";
 import net from "node:net";
+import path from "node:path";
 
-// You can use print statements as follows for debugging, they'll be visible when running tests.
-console.log("Logs from your program will appear here!");
-
-const parseHeaders = (data) => {
+const parseHeaders = (rows) => {
   const headers = {};
 
-  for (const row of data) {
-    const [key, value] = row.split(": ");
+  for (const row of rows) {
+    const separator = row.indexOf(":");
 
-    if (value) {
-      headers[key] = value;
+    if (separator !== -1) {
+      headers[row.slice(0, separator).toLowerCase()] = row
+        .slice(separator + 1)
+        .trim();
     }
   }
 
   return headers;
 };
 
-const getResponse = ({ path, command, args, headers, method, bodyPart }) => {
-  let response;
+const createResponse = (status, body, contentType) => {
+  const content = Buffer.isBuffer(body) ? body : Buffer.from(body ?? "");
+  const headers = [`HTTP/1.1 ${status}`, `Content-Length: ${content.length}`];
 
-  if (command === "echo") {
-    response = `HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: ${args[0].length}\r\n\r\n${args}`;
-  } else if (command === "user-agent") {
-    response = `HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: ${headers["User-Agent"].length}\r\n\r\n${headers["User-Agent"]}`;
-  } else if (command === "files") {
-    const params = process.argv.slice(2);
-    let directory = "/tmp/";
-
-    if (params[0] === "--directory") {
-      [, directory] = params;
-    }
-
-    const filePath = `${directory}${args}`;
-
-    if (method === "POST") {
-      fs.writeFileSync(filePath, bodyPart);
-
-      return "HTTP/1.1 201 Created\r\n\r\n";
-    }
-
-    try {
-      const data = fs.readFileSync(filePath).toString();
-      response = `HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: ${data.length}\r\n\r\n${data}`;
-    } catch {
-      response = "HTTP/1.1 404 Not Found\r\n\r\n";
-    }
-  } else if (path === "/") {
-    response = "HTTP/1.1 200 OK\r\n\r\n";
-  } else {
-    response = "HTTP/1.1 404 Not Found\r\n\r\n";
+  if (contentType) {
+    headers.push(`Content-Type: ${contentType}`);
   }
 
-  return response;
+  return Buffer.concat([
+    Buffer.from(`${headers.join("\r\n")}\r\n\r\n`),
+    content,
+  ]);
+};
+
+const getFileResponse = (filename, method, body) => {
+  const directoryIndex = process.argv.indexOf("--directory");
+
+  const directory =
+    directoryIndex === -1 ? "/tmp/" : process.argv[directoryIndex + 1];
+
+  const root = path.resolve(directory);
+  const filePath = path.resolve(root, filename);
+
+  if (
+    !filePath.startsWith(root.endsWith(path.sep) ? root : `${root}${path.sep}`)
+  ) {
+    return createResponse("404 Not Found");
+  }
+
+  try {
+    if (method === "POST") {
+      fs.writeFileSync(filePath, body);
+
+      return createResponse("201 Created");
+    }
+
+    return createResponse(
+      "200 OK",
+      fs.readFileSync(filePath),
+      "application/octet-stream"
+    );
+  } catch (error) {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") {
+      return createResponse("404 Not Found");
+    }
+
+    return createResponse("500 Internal Server Error");
+  }
+};
+
+const getResponse = ({ requestPath, headers, method, body }) => {
+  if (requestPath.startsWith("/echo/")) {
+    return createResponse("200 OK", requestPath.slice(6), "text/plain");
+  }
+
+  if (requestPath === "/user-agent") {
+    return createResponse("200 OK", headers["user-agent"] ?? "", "text/plain");
+  }
+
+  if (requestPath.startsWith("/files/")) {
+    return getFileResponse(requestPath.slice(7), method, body);
+  }
+
+  if (requestPath === "/") {
+    return createResponse("200 OK");
+  }
+
+  return createResponse("404 Not Found");
+};
+
+const parseRequest = (buffer) => {
+  const headerEnd = buffer.indexOf("\r\n\r\n");
+
+  if (headerEnd === -1) {
+    return null;
+  }
+
+  const [requestLine, ...rows] = buffer
+    .subarray(0, headerEnd)
+    .toString()
+    .split("\r\n");
+
+  const [method, requestPath] = requestLine.split(" ");
+  const headers = parseHeaders(rows);
+  const contentLength = Number(headers["content-length"] ?? 0);
+
+  if (
+    !requestPath ||
+    !Number.isSafeInteger(contentLength) ||
+    contentLength < 0
+  ) {
+    throw new Error("Invalid request framing");
+  }
+
+  const requestEnd = headerEnd + 4 + contentLength;
+
+  if (buffer.length < requestEnd) {
+    return null;
+  }
+
+  return {
+    method,
+    requestPath,
+    headers,
+    body: buffer.subarray(headerEnd + 4, requestEnd),
+    requestEnd,
+  };
 };
 
 const server = net.createServer((socket) => {
+  let buffer = Buffer.alloc(0);
   socket.on("data", (data) => {
-    const [requestLine, ...rest] = data.toString().split("\r\n");
-    const [headerPart, bodyPart] = (rest || []).split("\r\n\r\n");
+    buffer = Buffer.concat([buffer, data]);
 
-    // method, path, protocol
-    const [method, path] = requestLine.split(" ");
-    const [, command, ...args] = path.split("/");
+    try {
+      while (buffer.length > 0) {
+        const request = parseRequest(buffer);
 
-    const headers = parseHeaders(headerPart);
-    const response = getResponse({
-      method,
-      path,
-      command,
-      args,
-      headers,
-      bodyPart,
-    });
+        if (!request) {
+          return;
+        }
 
-    socket.write(response);
+        buffer = buffer.subarray(request.requestEnd);
+        socket.write(getResponse(request));
+      }
+    } catch {
+      socket.end(createResponse("400 Bad Request"));
+    }
   });
-
-  socket.on("close", () => {
-    socket.end();
+  socket.on("error", () => {
+    socket.destroy();
   });
 });
 
