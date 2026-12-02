@@ -59,7 +59,7 @@ const getResponse = ({ path, command, args, headers, method, bodyPart }) => {
 const server = net.createServer((socket) => {
   socket.on("data", (data) => {
     const [requestLine, ...rest] = data.toString().split("\r\n");
-    const [headerPart, bodyPart] = rest.split("\r\n\r\n");
+    const [headerPart, bodyPart] = (rest || []).split("\r\n\r\n");
 
     // method, path, protocol
     const [method, path] = requestLine.split(" ");
