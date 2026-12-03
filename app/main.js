@@ -21,10 +21,7 @@ const parseHeaders = (rows) => {
 
 const createResponse = (
   status,
-  body,
-  contentType,
-  contentEncoding,
-  connection
+  { body, contentType, contentEncoding, closeConnection = false } = {}
 ) => {
   const content = Buffer.isBuffer(body) ? body : Buffer.from(body ?? "");
   const headers = [`HTTP/1.1 ${status}`, `Content-Length: ${content.length}`];
@@ -37,8 +34,8 @@ const createResponse = (
     headers.push(`Content-Encoding: ${contentEncoding}`);
   }
 
-  if (connection) {
-    headers.push(`Connection: close`);
+  if (closeConnection) {
+    headers.push("Connection: close");
   }
 
   return Buffer.concat([
@@ -47,7 +44,7 @@ const createResponse = (
   ]);
 };
 
-const getFileResponse = (filename, method, body) => {
+const getFileResponse = (filename, method, body, closeConnection) => {
   const directoryIndex = process.argv.indexOf("--directory");
 
   const directory =
@@ -59,64 +56,73 @@ const getFileResponse = (filename, method, body) => {
   if (
     !filePath.startsWith(root.endsWith(path.sep) ? root : `${root}${path.sep}`)
   ) {
-    return createResponse("404 Not Found");
+    return createResponse("404 Not Found", { closeConnection });
   }
 
   try {
     if (method === "POST") {
       fs.writeFileSync(filePath, body);
 
-      return createResponse("201 Created");
+      return createResponse("201 Created", { closeConnection });
     }
 
-    return createResponse(
-      "200 OK",
-      fs.readFileSync(filePath),
-      "application/octet-stream"
-    );
+    return createResponse("200 OK", {
+      body: fs.readFileSync(filePath),
+      contentType: "application/octet-stream",
+      closeConnection,
+    });
   } catch (error) {
     if (error.code === "ENOENT" || error.code === "ENOTDIR") {
-      return createResponse("404 Not Found");
+      return createResponse("404 Not Found", { closeConnection });
     }
 
-    return createResponse("500 Internal Server Error");
+    return createResponse("500 Internal Server Error", { closeConnection });
   }
 };
 
-const getResponse = ({ requestPath, headers, method, body }) => {
+const getResponse = (
+  { requestPath, headers, method, body },
+  closeConnection
+) => {
   if (requestPath.startsWith("/echo/")) {
     const acceptEncoding = headers["accept-encoding"];
-    const connectionHeader = headers["connection"];
 
     if (
       acceptEncoding &&
       acceptEncoding.split(",").some((encoding) => encoding.trim() === "gzip")
     ) {
-      return createResponse(
-        "200 OK",
-        gzipSync(requestPath.slice(6)),
-        "text/plain",
-        "gzip",
-        connectionHeader === "close"
-      );
+      return createResponse("200 OK", {
+        body: gzipSync(requestPath.slice(6)),
+        contentType: "text/plain",
+        contentEncoding: "gzip",
+        closeConnection,
+      });
     }
 
-    return createResponse("200 OK", requestPath.slice(6), "text/plain");
+    return createResponse("200 OK", {
+      body: requestPath.slice(6),
+      contentType: "text/plain",
+      closeConnection,
+    });
   }
 
   if (requestPath === "/user-agent") {
-    return createResponse("200 OK", headers["user-agent"] ?? "", "text/plain");
+    return createResponse("200 OK", {
+      body: headers["user-agent"] ?? "",
+      contentType: "text/plain",
+      closeConnection,
+    });
   }
 
   if (requestPath.startsWith("/files/")) {
-    return getFileResponse(requestPath.slice(7), method, body);
+    return getFileResponse(requestPath.slice(7), method, body, closeConnection);
   }
 
   if (requestPath === "/") {
-    return createResponse("200 OK");
+    return createResponse("200 OK", { closeConnection });
   }
 
-  return createResponse("404 Not Found");
+  return createResponse("404 Not Found", { closeConnection });
 };
 
 const parseRequest = (buffer) => {
@@ -161,6 +167,10 @@ const parseRequest = (buffer) => {
 const server = net.createServer((socket) => {
   let buffer = Buffer.alloc(0);
   socket.on("data", (data) => {
+    if (socket.writableEnded) {
+      return;
+    }
+
     buffer = Buffer.concat([buffer, data]);
 
     try {
@@ -172,11 +182,20 @@ const server = net.createServer((socket) => {
         }
 
         buffer = buffer.subarray(request.requestEnd);
-        socket.write(getResponse(request));
 
-        if (request.headers["connection"] === "close") {
-          socket.destroy();
+        const closeConnection = (request.headers.connection ?? "")
+          .split(",")
+          .some((token) => token.trim().toLowerCase() === "close");
+
+        const response = getResponse(request, closeConnection);
+
+        if (closeConnection) {
+          socket.end(response);
+
+          return;
         }
+
+        socket.write(response);
       }
     } catch {
       socket.end(createResponse("400 Bad Request"));
