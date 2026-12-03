@@ -19,7 +19,13 @@ const parseHeaders = (rows) => {
   return headers;
 };
 
-const createResponse = (status, body, contentType, contentEncoding) => {
+const createResponse = (
+  status,
+  body,
+  contentType,
+  contentEncoding,
+  connection
+) => {
   const content = Buffer.isBuffer(body) ? body : Buffer.from(body ?? "");
   const headers = [`HTTP/1.1 ${status}`, `Content-Length: ${content.length}`];
 
@@ -29,6 +35,10 @@ const createResponse = (status, body, contentType, contentEncoding) => {
 
   if (contentEncoding) {
     headers.push(`Content-Encoding: ${contentEncoding}`);
+  }
+
+  if (connection) {
+    headers.push(`Connection: close`);
   }
 
   return Buffer.concat([
@@ -76,6 +86,7 @@ const getFileResponse = (filename, method, body) => {
 const getResponse = ({ requestPath, headers, method, body }) => {
   if (requestPath.startsWith("/echo/")) {
     const acceptEncoding = headers["accept-encoding"];
+    const connectionHeader = headers["connection"];
 
     if (
       acceptEncoding &&
@@ -85,7 +96,8 @@ const getResponse = ({ requestPath, headers, method, body }) => {
         "200 OK",
         gzipSync(requestPath.slice(6)),
         "text/plain",
-        "gzip"
+        "gzip",
+        connectionHeader === "close"
       );
     }
 
@@ -161,6 +173,10 @@ const server = net.createServer((socket) => {
 
         buffer = buffer.subarray(request.requestEnd);
         socket.write(getResponse(request));
+
+        if (request.headers["connection"] === "close") {
+          socket.destroy();
+        }
       }
     } catch {
       socket.end(createResponse("400 Bad Request"));
