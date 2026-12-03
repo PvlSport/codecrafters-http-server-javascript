@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
+import zlib from "node:zlib";
 
 const parseHeaders = (rows) => {
   const headers = {};
@@ -82,7 +83,7 @@ const getResponse = ({ requestPath, headers, method, body }) => {
     ) {
       return createResponse(
         "200 OK",
-        requestPath.slice(6),
+        zlib(requestPath.slice(6)),
         "text/plain",
         "gzip"
       );
