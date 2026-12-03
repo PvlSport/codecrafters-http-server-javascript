@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
-import zlib from "node:zlib";
+import { gzipSync } from "node:zlib";
 
 const parseHeaders = (rows) => {
   const headers = {};
@@ -79,11 +79,11 @@ const getResponse = ({ requestPath, headers, method, body }) => {
 
     if (
       acceptEncoding &&
-      acceptEncoding.split(", ").some((elem) => elem === "gzip")
+      acceptEncoding.split(",").some((encoding) => encoding.trim() === "gzip")
     ) {
       return createResponse(
         "200 OK",
-        zlib(requestPath.slice(6)),
+        gzipSync(requestPath.slice(6)),
         "text/plain",
         "gzip"
       );
