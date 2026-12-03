@@ -18,12 +18,16 @@ const parseHeaders = (rows) => {
   return headers;
 };
 
-const createResponse = (status, body, contentType) => {
+const createResponse = (status, body, contentType, contentEncoding) => {
   const content = Buffer.isBuffer(body) ? body : Buffer.from(body ?? "");
   const headers = [`HTTP/1.1 ${status}`, `Content-Length: ${content.length}`];
 
   if (contentType) {
     headers.push(`Content-Type: ${contentType}`);
+  }
+
+  if (contentEncoding) {
+    headers.push(`Content-Encoding: ${contentEncoding}`);
   }
 
   return Buffer.concat([
@@ -70,6 +74,15 @@ const getFileResponse = (filename, method, body) => {
 
 const getResponse = ({ requestPath, headers, method, body }) => {
   if (requestPath.startsWith("/echo/")) {
+    if (headers["accept-encoding"] === "gzip") {
+      return createResponse(
+        "200 OK",
+        requestPath.slice(6),
+        "text/plain",
+        "gzip"
+      );
+    }
+
     return createResponse("200 OK", requestPath.slice(6), "text/plain");
   }
 
