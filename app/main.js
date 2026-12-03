@@ -74,7 +74,12 @@ const getFileResponse = (filename, method, body) => {
 
 const getResponse = ({ requestPath, headers, method, body }) => {
   if (requestPath.startsWith("/echo/")) {
-    if (headers["accept-encoding"] === "gzip") {
+    const acceptEncoding = headers["accept-encoding"];
+
+    if (
+      acceptEncoding &&
+      acceptEncoding.split(", ").some((elem) => elem === "gzip")
+    ) {
       return createResponse(
         "200 OK",
         requestPath.slice(6),
